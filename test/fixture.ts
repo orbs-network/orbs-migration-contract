@@ -51,7 +51,7 @@ export async function initFixture(blockNumber?: number | "latest") {
       orbsToken = "0x614389EaAE0A6821DC49062D56BDA3d9d45Fa2ff";
       stakingContractAddress = "0xEeAE6791F684117B7028b48Cb5dD21186dF80B9c";
       stakingRewardsContractAddress = "0x295d1982b1b20Cc0c02A0Da7285826c69EF71Fac";
-      contractRegistryAddress = "0x35EA0d75B2a3aB06393749B4651DfAD1Ffd49A77";
+      contractRegistryAddress = "0x35eA0D75b2a3aB06393749B4651DfAD1Ffd49A77";
       break;
   }
   // @ts-ignore
