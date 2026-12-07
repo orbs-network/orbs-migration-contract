@@ -24,7 +24,7 @@ You need to create a `.env` file, with a `NETWORK_URL_ETH` entry inside (Ethereu
 You can customize the Hardhat configuration in the `hardhat.config.js` file.
 
 ### Deployment
-Deploy the contract, passing the ORBS token address, the source address, the destination address, and the cooldown period (in days) as constructor arguments.
+Deploy the contract, passing the ORBS token address, the source address, the destination address, the staking contract address, the cooldown period (in days), and the Orbs PoS V2 contract registry address as constructor arguments.
 
 Using the migrationManager wallet, add the newly deployed contrat (`addMigrationDestination`) .
 
