@@ -8,7 +8,7 @@ import {
 } from "@defi.org/web3-candies/dist/hardhat";
 import { account, contract, chainId, networks } from "@defi.org/web3-candies";
 import type { StakingMigrationContract } from "../typechain-hardhat/contracts";
-import { orbsTokenAbi, stakingContractAbi, stakingRewardsAbi } from "./abis";
+import { contractRegistryAbi, delegationsAbi, orbsTokenAbi, stakingContractAbi, stakingRewardsAbi } from "./abis";
 
 useChaiBigNumber();
 
@@ -23,6 +23,9 @@ export let stakingContractAddress;
 export let stakingContract;
 let stakingRewardsContractAddress;
 export let stakingRewardsContract;
+export let contractRegistryAddress;
+export let contractRegistry;
+export let delegationsContract;
 export let migrationManagerAddress;
 export let migrationContract: StakingMigrationContract;
 export let migrationContract2: StakingMigrationContract;
@@ -40,6 +43,7 @@ export async function initFixture(blockNumber?: number | "latest") {
       orbsToken = "0xff56Cc6b1E6dEd347aA0B7676C85AB0B3D08B0FA";
       stakingContractAddress = "0x01D59Af68E2dcb44e04C50e05F62E7043F2656C3";
       stakingRewardsContractAddress = "0xB5303c22396333D9D27Dc45bDcC8E7Fc502b4B32";
+      contractRegistryAddress = "0xD859701C81119aB12A1e62AF6270aD2AE05c7AB3";
       break;
     case networks.poly.id:
       OrbsWhale = "0x2fA676f4D6BdbBa48A52069C58A986b9B9EFE3fe";
@@ -47,6 +51,7 @@ export async function initFixture(blockNumber?: number | "latest") {
       orbsToken = "0x614389EaAE0A6821DC49062D56BDA3d9d45Fa2ff";
       stakingContractAddress = "0xEeAE6791F684117B7028b48Cb5dD21186dF80B9c";
       stakingRewardsContractAddress = "0x295d1982b1b20Cc0c02A0Da7285826c69EF71Fac";
+      contractRegistryAddress = "0x35eA0D75b2a3aB06393749B4651DfAD1Ffd49A77";
       break;
   }
   // @ts-ignore
@@ -55,6 +60,10 @@ export async function initFixture(blockNumber?: number | "latest") {
   stakingRewardsContract = contract(stakingRewardsAbi, stakingRewardsContractAddress);
   // @ts-ignore
   orbsTokenContract = contract(orbsTokenAbi, orbsToken);
+  // @ts-ignore
+  contractRegistry = contract(contractRegistryAbi, contractRegistryAddress);
+  // @ts-ignore
+  delegationsContract = contract(delegationsAbi, await contractRegistry.methods.getContract("delegations").call());
 
   migrationContract = await deployArtifact<StakingMigrationContract>("StakingMigrationContract", { from: deployer }, [
     orbsToken,
@@ -62,6 +71,7 @@ export async function initFixture(blockNumber?: number | "latest") {
     dest,
     stakingContractAddress,
     cooldownDays,
+    contractRegistryAddress,
   ]);
 
   migrationContract2 = await deployArtifact<StakingMigrationContract>("StakingMigrationContract", { from: deployer }, [
@@ -70,6 +80,7 @@ export async function initFixture(blockNumber?: number | "latest") {
     dest,
     stakingContractAddress,
     1,
+    contractRegistryAddress,
   ]);
 
   migrationContractAddress = migrationContract.options.address;

@@ -4,6 +4,7 @@ pragma solidity ^0.8.0;
 
 import {IERC20, SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {IMigratableStakingContract} from "./IMigratableStakingContract.sol";
+import {IContractRegistry, IDelegations, IStakingContract} from "./IOrbsV2.sol";
 
 /// @title Orbs staking migration smart contract.
 contract StakingMigrationContract is IMigratableStakingContract {
@@ -16,6 +17,8 @@ contract StakingMigrationContract is IMigratableStakingContract {
     address public immutable destAddress;
     address public immutable stakingContractAddress;
     uint256 public immutable cooldownExpiry;
+    // The Orbs PoS V2 contract registry, used to resolve the current Delegations contract.
+    IContractRegistry public immutable contractRegistry;
 
     event TokensRecovered(address indexed stakeOwner, address destAddress, uint256 amount);
 
@@ -26,20 +29,26 @@ contract StakingMigrationContract is IMigratableStakingContract {
     /// @param _cooldownDays uint8 The period (in days) between a stake owner's request to stop staking and being
     /// able to withdraw them.
     /// @param _token IERC20 The address of the ORBS token.
+    /// @param _contractRegistry IContractRegistry The Orbs PoS V2 contract registry of this chain, used to resolve
+    /// the Delegations contract whose record of the stake owner must be synced on migration.
     constructor(
         IERC20 _token,
         address _stakeOwner,
         address _destAddress,
         address _stakingContractAddress,
-        uint8 _cooldownDays
+        uint8 _cooldownDays,
+        IContractRegistry _contractRegistry
     ) {
         require(address(_token) != address(0), "null address token");
         require(_stakeOwner != address(0), "null address stakeOwner");
         require(_destAddress != address(0), "null address destAddress");
+        require(_stakingContractAddress != address(0), "null address stakingContract");
+        require(address(_contractRegistry) != address(0), "null address contractRegistry");
         token = _token;
         stakeOwner = _stakeOwner;
         destAddress = _destAddress;
         stakingContractAddress = _stakingContractAddress;
+        contractRegistry = _contractRegistry;
         // set cooldown
         cooldownExpiry = block.timestamp + (_cooldownDays * 1 days);
     }
@@ -54,7 +63,28 @@ contract StakingMigrationContract is IMigratableStakingContract {
 
         token.safeTransferFrom(msg.sender, address(this), _amount);
 
+        _syncDelegations(_stakeOwner);
+
         emit AcceptedMigration(_stakeOwner, _amount, token.balanceOf(address(this)));
+    }
+
+    /// @dev Syncs the Delegations contract's record of the stake owner with the staking contract.
+    /// The staking contract has already deducted the migrated amount before calling acceptMigration, but the
+    /// Delegations contract ignores the staking contract's migration notification (its stakeMigration is a no-op).
+    /// Without this sync, the migrated stake would keep counting towards the owner's guardian (voting power,
+    /// committee weight) and keep accruing staking rewards. If the sync fails, the whole migration reverts.
+    function _syncDelegations(address _stakeOwner) private {
+        address delegationsAddress = contractRegistry.getContract("delegations");
+        require(delegationsAddress != address(0), "Delegations contract not found");
+        IDelegations delegations = IDelegations(delegationsAddress);
+
+        delegations.refreshStake(_stakeOwner);
+
+        (, uint256 recordedStake) = delegations.getDelegationInfo(_stakeOwner);
+        require(
+            recordedStake == IStakingContract(stakingContractAddress).getStakeBalanceOf(_stakeOwner),
+            "Delegations out of sync"
+        );
     }
 
     /// @dev Sends the migrated tokens to staker's destination address.
