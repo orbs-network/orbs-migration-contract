@@ -1,4 +1,6 @@
 import {
+  contractRegistryAddress,
+  delegationsContract,
   deployer,
   dest,
   initFixture,
@@ -15,9 +17,9 @@ import {
   stakingRewardsContract,
 } from "./fixture";
 import BN from "bignumber.js";
-import { maxUint256, parseEvents } from "@defi.org/web3-candies";
+import { maxUint256, parseEvents, zeroAddress } from "@defi.org/web3-candies";
 import { expect } from "chai";
-import { expectRevert, impersonate, mineBlock, setBalance } from "@defi.org/web3-candies/dist/hardhat";
+import { deployArtifact, expectRevert, impersonate, mineBlock, setBalance } from "@defi.org/web3-candies/dist/hardhat";
 
 describe("StakingMigrationContract", async () => {
   beforeEach(() => initFixture());
@@ -235,5 +237,105 @@ describe("StakingMigrationContract", async () => {
       () => migrationContract.methods.acceptMigration(OrbsWhale, BN(10e18)).send({ from: OrbsWhale }),
       /Unauthorized caller/
     );
+  });
+
+  describe("Delegations sync", async () => {
+    // Baseline: make sure the owner's Delegations record matches the staking contract before migrating,
+    // so the assertions below measure only the effect of the migration.
+    async function snapshot() {
+      await delegationsContract.methods.refreshStake(OrbsWhale).send({ from: deployer });
+      const info = await delegationsContract.methods.getDelegationInfo(OrbsWhale).call();
+      const guardian = info.delegation;
+      return {
+        guardian,
+        stake: BN(await stakingContract.methods.getStakeBalanceOf(OrbsWhale).call()),
+        recorded: BN(info.delegatorStake),
+        guardianUncapped: BN(await delegationsContract.methods.uncappedDelegatedStake(guardian).call()),
+      };
+    }
+
+    async function recorded(addr: string) {
+      return BN((await delegationsContract.methods.getDelegationInfo(addr).call()).delegatorStake);
+    }
+
+    it("Full migration leaves zero delegated principal and reduces the guardian by the migrated amount", async () => {
+      const before = await snapshot();
+      expect(before.recorded).bignumber.eq(before.stake);
+      expect(before.stake).bignumber.gt(0);
+
+      await stakingContract.methods
+        .migrateStakedTokens(migrationContractAddress, before.stake)
+        .send({ from: OrbsWhale });
+
+      expect(await stakingContract.methods.getStakeBalanceOf(OrbsWhale).call()).bignumber.zero;
+      expect(await recorded(OrbsWhale)).bignumber.zero;
+      expect(await delegationsContract.methods.uncappedDelegatedStake(before.guardian).call()).bignumber.eq(
+        before.guardianUncapped.minus(before.stake),
+      );
+    });
+
+    it("Partial migration leaves exactly the remaining stake delegated", async () => {
+      const before = await snapshot();
+      const amount = BN(10e18);
+
+      await stakingContract.methods.migrateStakedTokens(migrationContractAddress, amount).send({ from: OrbsWhale });
+
+      const remaining = BN(await stakingContract.methods.getStakeBalanceOf(OrbsWhale).call());
+      expect(remaining).bignumber.eq(before.stake.minus(amount));
+      expect(await recorded(OrbsWhale)).bignumber.eq(remaining);
+      expect(await delegationsContract.methods.uncappedDelegatedStake(before.guardian).call()).bignumber.eq(
+        before.guardianUncapped.minus(amount),
+      );
+
+      // A second batch keeps the record in sync as well
+      await stakingContract.methods.migrateStakedTokens(migrationContractAddress, amount).send({ from: OrbsWhale });
+      expect(await recorded(OrbsWhale)).bignumber.eq(before.stake.minus(amount.multipliedBy(2)));
+      expect(await delegationsContract.methods.uncappedDelegatedStake(before.guardian).call()).bignumber.eq(
+        before.guardianUncapped.minus(amount.multipliedBy(2)),
+      );
+    });
+
+    it("Migration reverts as a whole if Delegations cannot be synced", async () => {
+      const before = await snapshot();
+      // Delegations.lock() is restricted to the migration manager or an admin; the registry admin is the live admin.
+      const lockManager = await delegationsContract.methods.registryAdmin().call();
+      await impersonate(lockManager);
+      await setBalance(lockManager, 2 * 10e18);
+      await delegationsContract.methods.lock().send({ from: lockManager });
+
+      await expectRevert(
+        () =>
+          stakingContract.methods.migrateStakedTokens(migrationContractAddress, BN(10e18)).send({ from: OrbsWhale }),
+        /contract is locked/,
+      );
+
+      // Nothing moved
+      expect(await stakingContract.methods.getStakeBalanceOf(OrbsWhale).call()).bignumber.eq(before.stake);
+      expect(await orbsTokenContract.methods.balanceOf(migrationContractAddress).call()).bignumber.zero;
+      expect(await recorded(OrbsWhale)).bignumber.eq(before.recorded);
+
+      await delegationsContract.methods.unlock().send({ from: lockManager });
+      await stakingContract.methods.migrateStakedTokens(migrationContractAddress, BN(10e18)).send({ from: OrbsWhale });
+      expect(await recorded(OrbsWhale)).bignumber.eq(before.stake.minus(BN(10e18)));
+    });
+
+    it("Constructor rejects a null contract registry", async () => {
+      await expectRevert(
+        () =>
+          deployArtifact("StakingMigrationContract", { from: deployer }, [
+            orbsToken,
+            OrbsWhale,
+            dest,
+            stakingContractAddress,
+            1,
+            zeroAddress,
+          ]),
+        /null address contractRegistry/,
+      );
+    });
+
+    it("Exposes the contract registry", async () => {
+      expect(await migrationContract.methods.contractRegistry().call()).eq(contractRegistryAddress);
+    });
   });
 });

@@ -1118,3 +1118,49 @@ export const stakingRewardsAbi = [
   },
   { inputs: [], name: "unlock", outputs: [], stateMutability: "nonpayable", type: "function" },
 ];
+
+export const contractRegistryAbi = [
+  {
+    inputs: [{ internalType: "string", name: "contractName", type: "string" }],
+    name: "getContract",
+    outputs: [{ internalType: "address", name: "", type: "address" }],
+    stateMutability: "view",
+    type: "function",
+  },
+];
+
+export const delegationsAbi = [
+  {
+    inputs: [{ internalType: "address", name: "addr", type: "address" }],
+    name: "getDelegationInfo",
+    outputs: [
+      { internalType: "address", name: "delegation", type: "address" },
+      { internalType: "uint256", name: "delegatorStake", type: "uint256" },
+    ],
+    stateMutability: "view",
+    type: "function",
+  },
+  {
+    inputs: [{ internalType: "address", name: "", type: "address" }],
+    name: "uncappedDelegatedStake",
+    outputs: [{ internalType: "uint256", name: "", type: "uint256" }],
+    stateMutability: "view",
+    type: "function",
+  },
+  {
+    inputs: [{ internalType: "address", name: "addr", type: "address" }],
+    name: "refreshStake",
+    outputs: [],
+    stateMutability: "nonpayable",
+    type: "function",
+  },
+  {
+    inputs: [],
+    name: "registryAdmin",
+    outputs: [{ internalType: "address", name: "", type: "address" }],
+    stateMutability: "view",
+    type: "function",
+  },
+  { inputs: [], name: "lock", outputs: [], stateMutability: "nonpayable", type: "function" },
+  { inputs: [], name: "unlock", outputs: [], stateMutability: "nonpayable", type: "function" },
+];
